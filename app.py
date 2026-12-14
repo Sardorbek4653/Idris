@@ -396,12 +396,9 @@ try:
                 if not np.isfinite(px): px=first_num(fi,["last_price","lastPrice"])
                 cap=first_num(inf,["marketCap"])
                 if not np.isfinite(cap): cap=first_num(fi,["market_cap"])
-                            rows.append({
-                "Ticker": symbol,
-                "Company": inf.get("shortName") or inf.get("longName") or symbol,
-                "Market Cap": cap,
-                "Revenue Growth": safe_num(inf.get("revenueGrowth")) * 100,
-                "P/E": safe_num(inf.get("trailingPE")),
+                                        rows.append({"Ticker":symbol,"Company":inf.get("shortName") or inf.get("longName") or symbol,"Market Cap":cap,"Revenue Growth":safe_num(inf.get("revenueGrowth"))*100,"P/E":safe_num(inf.get("trailingPE")),"EV/EBITDA":safe_num(inf.get("enterpriseToEbitda")),"Profit Margin":safe_num(inf.get("profitMargins"))*100,"Beta":safe_num(inf.get("beta"))})
+            except Exception as ex:
+                rows.append({"Ticker":symbol,"Company":"Data unavailable","Market Cap":np.nan,"Revenue Growth":np.nan,"P/E":np.nan,"EV/EBITDA":np.nan,"Profit Margin":np.nan,"Beta":np.nan})
                 "EV/EBITDA": safe_num(inf.get("enterpriseToEbitda")),
                 "Profit Margin": safe_num(inf.get("profitMargins")) * 100,
                 "Beta": safe_num(inf.get("beta"))
