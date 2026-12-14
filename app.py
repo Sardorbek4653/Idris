@@ -3,83 +3,83 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
-from datetime import datetime, timedelta
+from datetime import datetime, timezone
 
-st.set_page_config(page_title="Idris | Investment Intelligence", page_icon="📈", layout="wide")
+# ============================================================
+# IDRIS | INVESTMENT INTELLIGENCE V2
+# ============================================================
+st.set_page_config(
+    page_title="Idris | Investment Intelligence",
+    page_icon="📈",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
 
-# ---------- Visual style ----------
 st.markdown("""
 <style>
-.stApp {background: radial-gradient(circle at 85% 0%, #102c2a 0%, #07111f 38%, #050b15 100%); color:#e8eef7;}
-[data-testid="stSidebar"] {background:linear-gradient(180deg,#071321,#081b25); border-right:1px solid #183b43;}
+.stApp {background:radial-gradient(circle at 85% 0%,#102c2a 0%,#07111f 38%,#050b15 100%);color:#e8eef7;}
+[data-testid="stSidebar"] {background:linear-gradient(180deg,#071321,#081b25);border-right:1px solid #183b43;}
 h1,h2,h3 {color:#f3f7fb;}
-div[data-testid="stMetric"] {background:linear-gradient(145deg,#102b31,#0b1928); border:1px solid #1c4c45; padding:14px; border-radius:14px;}
+div[data-testid="stMetric"] {background:linear-gradient(145deg,#102b31,#0b1928);border:1px solid #1c4c45;padding:13px;border-radius:14px;}
 div[data-testid="stMetric"] label {color:#9bb3bc;}
 div[data-testid="stMetric"] [data-testid="stMetricValue"] {color:#39e58c;}
-.stButton>button {background:linear-gradient(90deg,#00b85c,#38e58c); color:#03140d; border:0; border-radius:10px; font-weight:700;}
-div[data-testid="stAlert"] {border-radius:12px;}
-.small-muted {color:#91a5b5;font-size:0.85rem;}
-.panel {background:rgba(12,28,43,.88);border:1px solid #1d3949;border-radius:15px;padding:16px;}
+.stButton>button {background:linear-gradient(90deg,#00b85c,#38e58c);color:#03140d;border:0;border-radius:10px;font-weight:700;}
+.small-muted {color:#91a5b5;font-size:.85rem;}
 </style>
 """, unsafe_allow_html=True)
 
-st.sidebar.markdown("# 📈 Idris")
-st.sidebar.caption("Smarter Analysis. Better Decisions.")
-page = st.sidebar.radio("NAVIGATION", ["Overview", "DCF Analysis", "Technical Analysis", "About"])
-st.sidebar.markdown("---")
-st.sidebar.caption("Data: Yahoo Finance via yfinance")
-st.sidebar.caption("For research and education only.")
-
-st.title("IDRIS  |  INVESTMENT INTELLIGENCE")
-st.caption("Fundamental valuation • Market capitalization • Technical analysis")
-
-with st.sidebar:
-    ticker_input = st.text_input("Stock ticker", value="NVDA").strip().upper()
-    period = st.selectbox("Chart period", ["1y", "2y", "5y", "10y"], index=0)
-    run = st.button("ANALYZE STOCK", use_container_width=True)
-
-if "analyze" not in st.session_state:
-    st.session_state.analyze = True
-if run:
-    st.session_state.analyze = True
-
-ticker_symbol = ticker_input if ticker_input else "NVDA"
-
-@st.cache_data(ttl=900, show_spinner=False)
-def load_stock(symbol, chart_period):
-    t = yf.Ticker(symbol)
-    hist = t.history(period=chart_period, auto_adjust=True)
-    info = t.get_info()
-    cashflow = t.cashflow
-    financials = t.financials
-    return hist, info, cashflow, financials
-
-def num(value, default=np.nan):
+# ---------------------- Helpers ----------------------
+def safe_num(value, default=np.nan):
     try:
+        if value is None:
+            return default
         x = float(value)
         return x if np.isfinite(x) else default
     except Exception:
         return default
 
-def fmt_money(x):
-    if not np.isfinite(x): return "N/A"
+def fmt_money(x, currency="$"):
+    if not np.isfinite(x):
+        return "N/A"
     a = abs(x)
-    if a >= 1e12: return f"${x/1e12:,.2f}T"
-    if a >= 1e9: return f"${x/1e9:,.2f}B"
-    if a >= 1e6: return f"${x/1e6:,.2f}M"
-    return f"${x:,.2f}"
+    if a >= 1e12:
+        return f"{currency}{x/1e12:,.2f}T"
+    if a >= 1e9:
+        return f"{currency}{x/1e9:,.2f}B"
+    if a >= 1e6:
+        return f"{currency}{x/1e6:,.2f}M"
+    return f"{currency}{x:,.2f}"
 
-def get_row(df, candidates):
-    if df is None or df.empty: return None
-    for idx in df.index:
+def fmt_pct(x, digits=1):
+    return f"{x:+.{digits}f}%" if np.isfinite(x) else "N/A"
+
+def first_num(mapping, keys, default=np.nan):
+    if not isinstance(mapping, dict):
+        return default
+    for key in keys:
+        value = safe_num(mapping.get(key))
+        if np.isfinite(value):
+            return value
+    return default
+
+def get_row(frame, candidates):
+    if frame is None or not isinstance(frame, pd.DataFrame) or frame.empty:
+        return None
+    for idx in frame.index:
         label = str(idx).lower()
         if any(c in label for c in candidates):
-            vals = pd.to_numeric(df.loc[idx], errors="coerce").dropna()
-            if len(vals): return vals.sort_index(ascending=False)
+            vals = pd.to_numeric(frame.loc[idx], errors="coerce").dropna()
+            if not vals.empty:
+                return vals.sort_index(ascending=False)
     return None
 
-def dcf_value(start_fcf, growth, wacc, terminal_growth, years, shares, cash, debt):
-    if not all(np.isfinite(x) for x in [start_fcf, growth, wacc, terminal_growth, shares, cash, debt]):
+def latest_row_value(frame, candidates):
+    row = get_row(frame, candidates)
+    return safe_num(row.iloc[0]) if row is not None and len(row) else np.nan
+
+def dcf_per_share(start_fcf, growth, wacc, terminal_growth, years, shares, cash, debt):
+    vals = [start_fcf, growth, wacc, terminal_growth, shares, cash, debt]
+    if not all(np.isfinite(v) for v in vals):
         return np.nan
     if shares <= 0 or wacc <= terminal_growth or wacc <= 0:
         return np.nan
@@ -90,161 +90,310 @@ def dcf_value(start_fcf, growth, wacc, terminal_growth, years, shares, cash, deb
         pv += fcf / ((1 + wacc) ** yr)
     terminal = fcf * (1 + terminal_growth) / (wacc - terminal_growth)
     pv_terminal = terminal / ((1 + wacc) ** years)
-    equity_value = pv + pv_terminal + cash - debt
-    return equity_value / shares
+    return (pv + pv_terminal + cash - debt) / shares
 
-def classify_pattern(df):
-    if len(df) < 60: return "Yetarli tarixiy ma’lumot yo‘q"
-    x = df.tail(90).copy()
+def safe_frame(value):
+    return value if isinstance(value, pd.DataFrame) else pd.DataFrame()
+
+@st.cache_data(ttl=900, show_spinner=False)
+def fetch_stock(symbol, period):
+    ticker = yf.Ticker(symbol)
+    hist = ticker.history(period=period, auto_adjust=True)
+    one_year = ticker.history(period="1y", auto_adjust=True)
+    try:
+        info = ticker.get_info() or {}
+    except Exception:
+        try:
+            info = ticker.info or {}
+        except Exception:
+            info = {}
+    try:
+        fast = dict(ticker.fast_info)
+    except Exception:
+        fast = {}
+    frames = {}
+    for key in ["cashflow", "financials", "balance_sheet", "quarterly_financials",
+                "quarterly_cashflow", "recommendations", "recommendations_summary",
+                "insider_transactions", "insider_purchases", "institutional_holders",
+                "major_holders", "calendar", "earnings_dates", "sustainability"]:
+        try:
+            frames[key] = getattr(ticker, key)
+        except Exception:
+            frames[key] = pd.DataFrame()
+    try:
+        targets = ticker.analyst_price_targets or {}
+    except Exception:
+        targets = {}
+    return hist, one_year, info, fast, frames, targets
+
+def add_indicators(data):
+    d = data.copy()
+    close = d["Close"]
+    d["EMA20"] = close.ewm(span=20, adjust=False).mean()
+    d["EMA50"] = close.ewm(span=50, adjust=False).mean()
+    d["EMA200"] = close.ewm(span=200, adjust=False).mean()
+    delta = close.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
+    rs = gain / loss.replace(0, np.nan)
+    d["RSI"] = 100 - 100/(1+rs)
+    ema12 = close.ewm(span=12, adjust=False).mean()
+    ema26 = close.ewm(span=26, adjust=False).mean()
+    d["MACD"] = ema12 - ema26
+    d["MACD_Signal"] = d["MACD"].ewm(span=9, adjust=False).mean()
+    d["MACD_Hist"] = d["MACD"] - d["MACD_Signal"]
+    d["BB_Mid"] = close.rolling(20).mean()
+    std = close.rolling(20).std()
+    d["BB_Upper"] = d["BB_Mid"] + 2*std
+    d["BB_Lower"] = d["BB_Mid"] - 2*std
+    tr = pd.concat([
+        d["High"]-d["Low"],
+        (d["High"]-d["Close"].shift()).abs(),
+        (d["Low"]-d["Close"].shift()).abs()
+    ], axis=1).max(axis=1)
+    d["ATR14"] = tr.rolling(14).mean()
+    low14 = d["Low"].rolling(14).min()
+    high14 = d["High"].rolling(14).max()
+    d["Stoch_K"] = 100*(d["Close"]-low14)/(high14-low14).replace(0,np.nan)
+    d["Stoch_D"] = d["Stoch_K"].rolling(3).mean()
+    d["Volume_Avg20"] = d["Volume"].rolling(20).mean()
+    return d
+
+def pattern_hint(data):
+    if len(data) < 60:
+        return "Pattern aniqlash uchun tarix yetarli emas"
+    x = data.tail(90)
     highs = x["High"].rolling(5, center=True).max()
     lows = x["Low"].rolling(5, center=True).min()
-    hi_idx = np.where(x["High"].values == highs.values)[0]
-    lo_idx = np.where(x["Low"].values == lows.values)[0]
-    hi_vals = x["High"].iloc[hi_idx[-4:]] if len(hi_idx) else pd.Series(dtype=float)
-    lo_vals = x["Low"].iloc[lo_idx[-4:]] if len(lo_idx) else pd.Series(dtype=float)
-    if len(hi_vals) >= 2 and len(lo_vals) >= 2:
-        h_change = (hi_vals.iloc[-1] / hi_vals.iloc[0] - 1) if hi_vals.iloc[0] else 0
-        l_change = (lo_vals.iloc[-1] / lo_vals.iloc[0] - 1) if lo_vals.iloc[0] else 0
-        if abs(h_change) < .035 and l_change > .04: return "Ascending Triangle ehtimoli"
-        if abs(l_change) < .035 and h_change < -.04: return "Descending Triangle ehtimoli"
-        if h_change > .04 and l_change > .04: return "Rising Channel ehtimoli"
-        if h_change < -.04 and l_change < -.04: return "Falling Channel ehtimoli"
-    return "Aniq klassik pattern tasdiqlanmadi"
+    hi = x.loc[x["High"].eq(highs), "High"].tail(4)
+    lo = x.loc[x["Low"].eq(lows), "Low"].tail(4)
+    if len(hi) >= 2 and len(lo) >= 2:
+        hc = hi.iloc[-1]/hi.iloc[0]-1 if hi.iloc[0] else 0
+        lc = lo.iloc[-1]/lo.iloc[0]-1 if lo.iloc[0] else 0
+        if abs(hc) < .035 and lc > .04: return "Ascending Triangle ehtimoli"
+        if abs(lc) < .035 and hc < -.04: return "Descending Triangle ehtimoli"
+        if hc > .04 and lc > .04: return "Rising Channel ehtimoli"
+        if hc < -.04 and lc < -.04: return "Falling Channel ehtimoli"
+    return "Aniq klassik pattern topilmadi"
 
+def calc_risk(data, beta):
+    close = data["Close"].dropna()
+    returns = close.pct_change().dropna()
+    vol = returns.std()*np.sqrt(252)*100 if len(returns) > 10 else np.nan
+    peak = close.cummax()
+    drawdown = ((close/peak)-1)*100
+    max_dd = drawdown.min() if len(drawdown) else np.nan
+    var95 = np.percentile(returns, 5)*100 if len(returns) > 30 else np.nan
+    score = 50
+    if np.isfinite(vol):
+        score += 1.0*(vol-30)
+    if np.isfinite(max_dd):
+        score += 0.35*abs(max_dd)
+    if np.isfinite(beta):
+        score += 8*(beta-1)
+    score = float(np.clip(score, 0, 100))
+    label = "Past" if score < 35 else "O‘rta" if score < 65 else "Yuqori"
+    return vol, max_dd, var95, score, label
+
+# ---------------------- Sidebar ----------------------
+st.sidebar.markdown("# 📈 Idris")
+st.sidebar.caption("Smarter Analysis. Better Decisions.")
+pages = [
+    "Overview", "DCF Valuation", "Growth Forecast", "Competitors",
+    "Insider & Institutional", "Technical Analysis", "Catalyst Calendar",
+    "Risk Analysis", "About"
+]
+page = st.sidebar.radio("NAVIGATION", pages)
+st.sidebar.markdown("---")
+ticker_input = st.sidebar.text_input("Stock ticker", value="ALAB").strip().upper()
+chart_period = st.sidebar.selectbox("Chart period", ["1y", "2y", "5y", "10y"], index=1)
+analyze = st.sidebar.button("ANALYZE STOCK", use_container_width=True)
+st.sidebar.caption("Yahoo Finance orqali. Ma’lumotlar kechikishi yoki ayrim maydonlar bo‘sh bo‘lishi mumkin.")
+st.title("IDRIS  |  INVESTMENT INTELLIGENCE")
+st.caption("Fundamental valuation • Growth • Ownership • Catalysts • Technical & Risk")
+
+ticker_symbol = ticker_input or "ALAB"
+
+# ---------------------- Load ----------------------
 try:
     with st.spinner(f"{ticker_symbol} ma’lumotlari yuklanmoqda..."):
-        hist, info, cashflow, financials = load_stock(ticker_symbol, period)
+        hist, hist_1y, info, fast, frames, targets = fetch_stock(ticker_symbol, chart_period)
 
-    if hist.empty:
-        st.error("Ticker topilmadi yoki tarixiy narx ma’lumoti mavjud emas. Masalan: AAPL, MSFT, NVDA.")
+    if hist is None or hist.empty or hist["Close"].dropna().empty:
+        st.error("Ticker topilmadi yoki narx tarixi mavjud emas. Masalan: AAPL, MSFT, NVDA, ALAB.")
         st.stop()
 
-    price = num(hist["Close"].dropna().iloc[-1])
-    prev_price = num(hist["Close"].dropna().iloc[-2]) if len(hist) > 1 else np.nan
-    day_change = (price / prev_price - 1) * 100 if np.isfinite(prev_price) and prev_price else np.nan
-    shares = num(info.get("sharesOutstanding"))
-    market_cap = num(info.get("marketCap"), price * shares if np.isfinite(shares) else np.nan)
-    cash = num(info.get("totalCash"), 0.0)
-    debt = num(info.get("totalDebt"), 0.0)
+    close = hist["Close"].dropna()
+    price = safe_num(close.iloc[-1])
+    prev = safe_num(close.iloc[-2]) if len(close) > 1 else np.nan
+    day_change = (price/prev-1)*100 if np.isfinite(prev) and prev else np.nan
+    currency = info.get("currency") or fast.get("currency") or "USD"
+    cs = "$" if currency == "USD" else currency + " "
     company = info.get("longName") or info.get("shortName") or ticker_symbol
-    sector = info.get("sector", "N/A")
-    currency = info.get("currency", "USD")
-    target = num(info.get("targetMeanPrice"))
-    recommendation = info.get("recommendationKey", "N/A")
-    revenue_growth = num(info.get("revenueGrowth"))
-    analyst_growth = num(info.get("earningsGrowth"))
-    trailing_pe = num(info.get("trailingPE"))
-    beta = num(info.get("beta"))
+    sector = info.get("sector") or "N/A"
+    industry = info.get("industry") or "N/A"
+
+    shares = first_num(info, ["sharesOutstanding", "impliedSharesOutstanding"])
+    if not np.isfinite(shares): shares = first_num(fast, ["shares"])
+    market_cap = first_num(info, ["marketCap"])
+    if not np.isfinite(market_cap): market_cap = first_num(fast, ["market_cap"])
+    if not np.isfinite(market_cap) and np.isfinite(shares): market_cap = price*shares
+    if not np.isfinite(shares) and np.isfinite(market_cap) and price > 0: shares = market_cap/price
+
+    cash = first_num(info, ["totalCash"])
+    debt = first_num(info, ["totalDebt"])
+    cash = cash if np.isfinite(cash) else 0.0
+    debt = debt if np.isfinite(debt) else 0.0
+    target = first_num(info, ["targetMeanPrice"])
+    if not np.isfinite(target): target = first_num(targets, ["mean", "median"])
+    beta = safe_num(info.get("beta"))
+    revenue_growth = safe_num(info.get("revenueGrowth"))
+    earnings_growth = safe_num(info.get("earningsGrowth"))
+    recommendation = info.get("recommendationKey") or "N/A"
 
     st.markdown(f"## {company}  `{ticker_symbol}`")
-    st.markdown(f"<span class='small-muted'>{sector} · {info.get('industry','Industry not listed')} · Currency: {currency}</span>", unsafe_allow_html=True)
-    c1,c2,c3,c4 = st.columns(4)
-    c1.metric("Current price", f"{currency} {price:,.2f}", f"{day_change:+.2f}%" if np.isfinite(day_change) else None)
-    c2.metric("Market capitalization", fmt_money(market_cap))
-    c3.metric("Analyst mean target", f"{currency} {target:,.2f}" if np.isfinite(target) else "N/A")
-    c4.metric("Analyst recommendation", str(recommendation).replace("_"," ").title())
+    st.markdown(f"<span class='small-muted'>{sector} · {industry} · Currency: {currency}</span>", unsafe_allow_html=True)
+    m1,m2,m3,m4 = st.columns(4)
+    m1.metric("Current price", f"{cs}{price:,.2f}", fmt_pct(day_change))
+    m2.metric("Market capitalization", fmt_money(market_cap, cs))
+    m3.metric("Analyst mean target", f"{cs}{target:,.2f}" if np.isfinite(target) else "N/A")
+    m4.metric("Analyst recommendation", str(recommendation).replace("_"," ").title())
 
-    # Market cap historical approximation and next-year scenario
-    st.markdown("### Market capitalization")
-    mc1,mc2,mc3 = st.columns(3)
-    hist_close = hist["Close"].dropna()
-    one_year_ago_price = num(hist_close.iloc[0]) if len(hist_close) else np.nan
-    one_year_return = (price / one_year_ago_price - 1) * 100 if np.isfinite(one_year_ago_price) and one_year_ago_price else np.nan
-    old_mc = market_cap * one_year_ago_price / price if np.isfinite(market_cap) and price else np.nan
-    mc1.metric("Taxminiy 1 yil oldingi market cap", fmt_money(old_mc))
-    mc2.metric("1 yillik market cap o‘zgarishi", f"{one_year_return:+.2f}%" if np.isfinite(one_year_return) else "N/A")
-    if np.isfinite(market_cap) and np.isfinite(target) and price > 0:
-        next_mc_target = market_cap * target / price
-        mc3.metric("Target asosidagi 12 oylik ssenariy", fmt_money(next_mc_target), f"{(target/price-1)*100:+.1f}%")
-    else:
-        mc3.metric("12 oylik ssenariy", "N/A", "Analyst target mavjud emas")
+    # Shared financial data
+    cashflow = safe_frame(frames.get("cashflow"))
+    financials = safe_frame(frames.get("financials"))
+    balance = safe_frame(frames.get("balance_sheet"))
+    revenue = latest_row_value(financials, ["total revenue", "operating revenue"])
+    fcf = latest_row_value(cashflow, ["free cash flow"])
+    if not np.isfinite(fcf):
+        opcf = latest_row_value(cashflow, ["operating cash flow", "total cash from operating"])
+        capex = latest_row_value(cashflow, ["capital expenditure", "capital expenditures"])
+        if np.isfinite(opcf) and np.isfinite(capex):
+            fcf = opcf + capex
+    if not np.isfinite(cash):
+        cash = latest_row_value(balance, ["cash and cash equivalents", "cash cash equivalents"])
+    if not np.isfinite(debt):
+        debt = latest_row_value(balance, ["total debt", "long term debt"])
+    if not np.isfinite(cash): cash = 0.0
+    if not np.isfinite(debt): debt = 0.0
 
-    st.caption("Eslatma: 1 yil oldingi market cap tarixiy aksiyalar soni bilan emas, bugungi shares outstanding o‘zgarmagan deb taxmin qilib hisoblanadi. 12 oylik qiymat kompaniyaning rasmiy va’dasi emas; analitik target narxiga asoslangan taxminiy ssenariy.")
-    if page in ["Overview", "DCF Analysis"]:
-        st.markdown("### DCF valuation — ikki model")
-        with st.expander("DCF taxminlarini o‘zgartirish", expanded=True):
-            a,b,c,d = st.columns(4)
-            wacc_pct = a.slider("WACC (%)", 5.0, 20.0, 9.0, 0.5)
-            growth_pct = b.slider("FCF yillik o‘sishi (%)", -10.0, 40.0, 12.0, 1.0)
-            terminal_pct = c.slider("Terminal growth (%)", 0.0, 5.0, 2.5, 0.25)
-            years = d.selectbox("Prognoz muddati", [5,7,10], index=2)
-            e,f = st.columns(2)
-            revenue_growth_assumption = e.slider("Revenue yillik o‘sishi (%)", -10.0, 40.0, float(np.clip((revenue_growth*100 if np.isfinite(revenue_growth) else 10),-10,40)), 1.0)
-            fcf_margin_assumption = f.slider("Kelajakdagi FCF margin (%)", -10.0, 50.0, 18.0, 1.0)
+    # ---------------------- Overview ----------------------
+    if page == "Overview":
+        st.subheader("Company snapshot")
+        a,b,c,d = st.columns(4)
+        a.metric("Revenue growth (reported)", fmt_pct(revenue_growth*100) if np.isfinite(revenue_growth) else "N/A")
+        b.metric("Earnings growth (reported)", fmt_pct(earnings_growth*100) if np.isfinite(earnings_growth) else "N/A")
+        c.metric("Trailing P/E", f"{safe_num(info.get('trailingPE')):.2f}" if np.isfinite(safe_num(info.get('trailingPE'))) else "N/A")
+        d.metric("Beta", f"{beta:.2f}" if np.isfinite(beta) else "N/A")
 
-        fcf_row = get_row(cashflow, ["free cash flow"])
-        if fcf_row is None:
-            op_cf = get_row(cashflow, ["operating cash flow", "total cash from operating"])
-            capex = get_row(cashflow, ["capital expenditure", "capital expenditures"])
-            if op_cf is not None and capex is not None:
-                base_fcf = num(op_cf.iloc[0]) + num(capex.iloc[0])
-            else: base_fcf = np.nan
-        else: base_fcf = num(fcf_row.iloc[0])
-        revenue_row = get_row(financials, ["total revenue", "operating revenue"])
-        revenue = num(revenue_row.iloc[0]) if revenue_row is not None else np.nan
-        if not np.isfinite(base_fcf) and np.isfinite(revenue):
-            base_fcf = revenue * (fcf_margin_assumption/100)
-        revenue_based_fcf = revenue * (fcf_margin_assumption/100) if np.isfinite(revenue) else np.nan
-        wacc = wacc_pct/100
-        terminal = terminal_pct/100
-        fcf_growth = growth_pct/100
-        rev_growth = revenue_growth_assumption/100
-        rev_dcf = dcf_value(revenue_based_fcf, rev_growth, wacc, terminal, years, shares, cash, debt)
-        fcf_dcf = dcf_value(base_fcf, fcf_growth, wacc, terminal, years, shares, cash, debt)
-        d1,d2,d3 = st.columns(3)
-        d1.metric("Revenue-based DCF", f"{currency} {rev_dcf:,.2f}" if np.isfinite(rev_dcf) else "N/A")
-        d2.metric("FCF-based DCF", f"{currency} {fcf_dcf:,.2f}" if np.isfinite(fcf_dcf) else "N/A")
-        avg_dcf = np.nanmean([rev_dcf, fcf_dcf]) if np.isfinite(rev_dcf) or np.isfinite(fcf_dcf) else np.nan
-        upside = (avg_dcf/price-1)*100 if np.isfinite(avg_dcf) and price else np.nan
-        d3.metric("Ikki model o‘rtachasi", f"{currency} {avg_dcf:,.2f}" if np.isfinite(avg_dcf) else "N/A", f"{upside:+.1f}%" if np.isfinite(upside) else None)
-        if np.isfinite(avg_dcf):
-            st.progress(float(np.clip((upside+50)/150,0,1)))
-            if upside > 15: st.success("Model taxminlariga ko‘ra aksiya ichki qiymatdan past savdolanishi mumkin.")
-            elif upside < -15: st.warning("Model taxminlariga ko‘ra aksiya qimmat baholangan bo‘lishi mumkin.")
-            else: st.info("Model taxminlariga ko‘ra aksiya qiymati hozirgi narxga yaqin.")
-        st.caption("DCF natijasi taxminlarga juda sezgir. Bu avtomatik hisob-kitob investitsiya tavsiyasi emas; moliyaviy hisobotlar va taxminlarni tekshiring.")
+        hist_close_1y = hist_1y["Close"].dropna() if hist_1y is not None and not hist_1y.empty else pd.Series(dtype=float)
+        old_price = safe_num(hist_close_1y.iloc[0]) if len(hist_close_1y) else np.nan
+        one_year_return = (price/old_price-1)*100 if np.isfinite(old_price) and old_price else np.nan
+        old_cap = market_cap*old_price/price if np.isfinite(market_cap) and price else np.nan
+        st.subheader("Market capitalization & 1-year performance")
+        x1,x2,x3 = st.columns(3)
+        x1.metric("Approx. market cap 1Y ago", fmt_money(old_cap, cs))
+        x2.metric("Share-price return 1Y", fmt_pct(one_year_return))
+        x3.metric("12M analyst-target scenario", fmt_money(market_cap*target/price, cs) if np.isfinite(market_cap) and np.isfinite(target) and price else "N/A")
+        st.caption("Tarixiy market cap bugungi aksiyalar soni o‘zgarmagan deb taxmin qiladi. Target asosidagi qiymat rasmiy kompaniya prognozi emas.")
+        st.subheader("Key indicators")
+        technical = add_indicators(hist)
+        latest = technical.iloc[-1]
+        trend = "Bullish" if latest.EMA20 > latest.EMA50 > latest.EMA200 else "Bearish" if latest.EMA20 < latest.EMA50 < latest.EMA200 else "Mixed"
+        q1,q2,q3 = st.columns(3)
+        q1.metric("EMA trend", trend)
+        q2.metric("RSI (14)", f"{latest.RSI:.1f}" if np.isfinite(latest.RSI) else "N/A")
+        q3.metric("Chart pattern (heuristic)", pattern_hint(technical))
+        st.info("Batafsil DCF, raqobatchilar, insiderlar, katalizatorlar va risk bo‘limlari chap menyuda.")
 
-    if page in ["Overview", "Technical Analysis"]:
-        st.markdown("### Technical analysis")
-        ta = hist.copy()
-        ta["EMA20"] = ta["Close"].ewm(span=20, adjust=False).mean()
-        ta["EMA50"] = ta["Close"].ewm(span=50, adjust=False).mean()
-        ta["EMA200"] = ta["Close"].ewm(span=200, adjust=False).mean()
-        delta = ta["Close"].diff()
-        gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
-        loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
-        rs = gain / loss.replace(0,np.nan)
-        ta["RSI"] = 100 - (100/(1+rs))
-        ema12 = ta["Close"].ewm(span=12, adjust=False).mean()
-        ema26 = ta["Close"].ewm(span=26, adjust=False).mean()
-        ta["MACD"] = ema12-ema26
-        ta["Signal"] = ta["MACD"].ewm(span=9, adjust=False).mean()
-        last = ta.iloc[-1]
-        trend = "Bullish" if last["EMA20"] > last["EMA50"] > last["EMA200"] else ("Bearish" if last["EMA20"] < last["EMA50"] < last["EMA200"] else "Mixed / sideways")
-        pattern = classify_pattern(ta)
-        rsi_value = num(last["RSI"])
-        t1,t2,t3,t4 = st.columns(4)
-        t1.metric("Trend", trend)
-        t2.metric("RSI (14)", f"{rsi_value:.1f}" if np.isfinite(rsi_value) else "N/A")
-        t3.metric("MACD", "Bullish" if last["MACD"] > last["Signal"] else "Bearish")
-        t4.metric("Detected chart pattern", pattern)
-        fig = go.Figure(data=[go.Candlestick(x=ta.index, open=ta["Open"], high=ta["High"], low=ta["Low"], close=ta["Close"], name="Price")])
-        fig.add_trace(go.Scatter(x=ta.index,y=ta["EMA20"],name="EMA 20",line=dict(color="#29e887",width=1.5)))
-        fig.add_trace(go.Scatter(x=ta.index,y=ta["EMA50"],name="EMA 50",line=dict(color="#f5a623",width=1.5)))
-        fig.add_trace(go.Scatter(x=ta.index,y=ta["EMA200"],name="EMA 200",line=dict(color="#a78bfa",width=1.5)))
-        fig.update_layout(template="plotly_dark",paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="rgba(5,15,25,.7)",height=520,xaxis_rangeslider_visible=False,margin=dict(l=10,r=10,t=30,b=10),legend=dict(orientation="h"))
-        st.plotly_chart(fig,use_container_width=True)
-        st.markdown(f"**Pattern izohi:** {pattern}. Bu avtomatik taxminiy aniqlash; pattern tasdiqlangan signal emas.")
-        if rsi_value >= 70: st.warning("RSI 70 dan yuqori: narx qisqa muddatda haddan tashqari xarid qilingan bo‘lishi mumkin.")
-        elif rsi_value <= 30: st.info("RSI 30 dan past: narx qisqa muddatda haddan tashqari sotilgan bo‘lishi mumkin.")
-        else: st.write("RSI 30–70 oralig‘ida.")
+    # ---------------------- DCF scenarios ----------------------
+    if page == "DCF Valuation":
+        st.subheader("DCF Valuation — Bear / Base / Bull")
+        st.caption("Uchala natija ham foydalanuvchi taxminlariga bog‘liq. Bu avtomatik investitsiya tavsiyasi emas.")
+        with st.expander("Model taxminlari", expanded=True):
+            c1,c2,c3,c4 = st.columns(4)
+            years = c1.selectbox("Forecast years", [5,7,10], index=2)
+            margin = c2.slider("FCF margin of revenue (%)", -10.0, 50.0, 18.0, 1.0)
+            base_growth = c3.slider("Base FCF growth (%)", -10.0, 40.0, 12.0, 1.0)
+            base_wacc = c4.slider("Base WACC (%)", 5.0, 20.0, 9.0, .5)
+            t1,t2,t3 = st.columns(3)
+            terminal_g = t1.slider("Terminal growth (%)", 0.0, 5.0, 2.5, .25)
+            bear_growth_adj = t2.slider("Bear growth adjustment (pp)", -30.0, 0.0, -10.0, 1.0)
+            bull_growth_adj = t3.slider("Bull growth adjustment (pp)", 0.0, 30.0, 10.0, 1.0)
+        base_fcf = fcf if np.isfinite(fcf) else (revenue*margin/100 if np.isfinite(revenue) else np.nan)
+        if not np.isfinite(shares) or shares <= 0:
+            st.error("DCF uchun shares outstanding ma’lumoti topilmadi.")
+        else:
+            scenarios = [
+                ("Bear", base_growth+bear_growth_adj, base_wacc+2.0),
+                ("Base", base_growth, base_wacc),
+                ("Bull", base_growth+bull_growth_adj, max(5.0,base_wacc-1.0))
+            ]
+            results = []
+            for name,g,w in scenarios:
+                value = dcf_per_share(base_fcf,g/100,w/100,terminal_g/100,years,shares,cash,debt)
+                results.append({"Scenario":name,"FCF growth %":g,"WACC %":w,"Fair value":value,
+                                "Upside %":(value/price-1)*100 if np.isfinite(value) and price else np.nan})
+            df_scen = pd.DataFrame(results)
+            st.dataframe(df_scen.style.format({"FCF growth %":"{:.1f}%","WACC %":"{:.1f}%","Fair value":f"{cs}{{:,.2f}}","Upside %":"{:+.1f}%"}), use_container_width=True, hide_index=True)
+            valid = [r["Fair value"] for r in results if np.isfinite(r["Fair value"])]
+            if valid:
+                avg = float(np.mean(valid))
+                st.metric("Average scenario value", f"{cs}{avg:,.2f}", fmt_pct((avg/price-1)*100))
+            if not np.isfinite(fcf):
+                st.warning("Reported FCF topilmadi: DCF bazasi revenue × siz tanlagan FCF margin orqali taxmin qilindi.")
+            st.caption(f"Model bazasi: {fmt_money(base_fcf,cs)}. Cash/debt ma’lumoti bo‘lmasa, equity bridge uchun 0 qabul qilinadi; natijani hisobot bilan tekshiring.")
 
-    if page == "About":
-        st.markdown("### Idris haqida")
-        st.write("Idris aksiyalarni DCF, market capitalization va texnik indikatorlar orqali o‘rganish uchun yaratilgan tahlil panelidir.")
-        st.warning("Yahoo Finance ma’lumotlari kechikishi, yetishmasligi yoki o‘zgarishi mumkin. DCF va pattern natijalari taxminiy; bu moliyaviy maslahat emas.")
+    # ---------------------- Growth forecast ----------------------
+    if page == "Growth Forecast":
+        st.subheader("Growth Forecast — 1 to 3 years")
+        st.caption("Analitik EPS/revenue estimates mavjud bo‘lsa ko‘rsatiladi; aks holda foydalanuvchi taxminlari bilan ssenariy tuziladi.")
+        est_rev_growth = safe_num(info.get("revenueGrowth"))
+        est_eps_growth = safe_num(info.get("earningsGrowth"))
+        g1,g2,g3 = st.columns(3)
+        g1.metric("Latest reported revenue growth", fmt_pct(est_rev_growth*100) if np.isfinite(est_rev_growth) else "N/A")
+        g2.metric("Latest reported earnings growth", fmt_pct(est_eps_growth*100) if np.isfinite(est_eps_growth) else "N/A")
+        g3.metric("Analyst target upside", fmt_pct((target/price-1)*100) if np.isfinite(target) and price else "N/A")
+        st.markdown("#### Your own growth assumptions")
+        default_growth = float(np.clip(est_rev_growth*100 if np.isfinite(est_rev_growth) else 10,-50,100))
+        annual_growth = st.slider("Annual revenue growth assumption (%)", -50.0, 100.0, default_growth, 1.0)
+        start_revenue = revenue
+        if np.isfinite(start_revenue):
+            rows=[]
+            for yr in [1,2,3]:
+                projected = start_revenue*((1+annual_growth/100)**yr)
+                rows.append({"Year":f"Year {yr}","Projected revenue":projected,"Growth assumption":annual_growth})
+            forecast_df=pd.DataFrame(rows)
+            st.dataframe(forecast_df.style.format({"Projected revenue":lambda x:fmt_money(x,cs),"Growth assumption":"{:.1f}%"}),use_container_width=True,hide_index=True)
+            fig=go.Figure()
+            fig.add_trace(go.Bar(x=forecast_df["Year"],y=forecast_df["Projected revenue"],name="Revenue scenario"))
+            fig.update_layout(template="plotly_dark",paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="rgba(5,15,25,.7)",height=350)
+            st.plotly_chart(fig,use_container_width=True)
+        else:
+            st.warning("Revenue ma’lumoti olinmadi. Forecast jadvali uchun moliyaviy hisobot ma’lumoti kerak.")
+        try:
+            growth_est = yf.Ticker(ticker_symbol).growth_estimates
+            if isinstance(growth_est,pd.DataFrame) and not growth_est.empty:
+                st.markdown("#### Yahoo Finance growth estimates")
+                st.dataframe(growth_est,use_container_width=True)
+        except Exception:
+            pass
 
-except Exception as err:
-    st.error(f"Ma’lumotlarni olish yoki hisoblashda xatolik: {err}")
-    st.info("Ticker to‘g‘ri yozilganini tekshiring. Masalan: AAPL, MSFT, NVDA, AMD. Birozdan keyin qayta urinib ko‘ring.")
-      
+    # ---------------------- Competitors ----------------------
+    if page == "Competitors":
+        st.subheader("Competitor Comparison")
+        st.write("Raqobatchi tickerlarini vergul bilan kiriting. Masalan, ALAB uchun: MRVL, AVGO, CRDO. Bu ro‘yxat namunadir — haqiqiy raqobatni o‘zingiz tekshiring.")
+        peer_text=st.text_input("Peer tickers",value="MRVL, AVGO, CRDO")
+        peers=[x.strip().upper() for x in peer_text.split(",") if x.strip()]
+        peers=[x for x in peers if x!=ticker_symbol][:8]
+        rows=[]
+        for symbol in [ticker_symbol]+peers:
+            try:
+                p=yf.Ticker(symbol)
+                inf=p.get_info() or {}
+                fi=dict(p.fast_info)
+                px=first_num(inf,["currentPrice","regularMarketPrice"])
+                if not np.isfinite(px): px=first_num(fi,["last_price","lastPrice"])
+                cap=first_num(inf,["marketCap"])
+                if not np.isfinite(cap): cap=first_num(fi,["market_cap"])
+                rows.append({"Ticker":symbol,"Comp
