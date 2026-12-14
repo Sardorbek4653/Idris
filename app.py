@@ -396,7 +396,14 @@ try:
                 if not np.isfinite(px): px=first_num(fi,["last_price","lastPrice"])
                 cap=first_num(inf,["marketCap"])
                 if not np.isfinite(cap): cap=first_num(fi,["market_cap"])
-                rows.append({"Ticker":symbol,"Compcomp=pd.DataFrame(rows)
+                rows.append({"Ticker":symbol,"Comp
+any":inf.get("shortName") or inf.get("longName") or symbol,
+                    "Market Cap":cap,"Revenue Growth":safe_num(inf.get("revenueGrowth"))*100,
+                    "P/E":safe_num(inf.get("trailingPE")),"EV/EBITDA":safe_num(inf.get("enterpriseToEbitda")),
+                    "Profit Margin":safe_num(inf.get("profitMargins"))*100,"Beta":safe_num(inf.get("beta"))})
+            except Exception as ex:
+                rows.append({"Ticker":symbol,"Company":"Data unavailable","Market Cap":np.nan,"Revenue Growth":np.nan,"P/E":np.nan,"EV/EBITDA":np.nan,"Profit Margin":np.nan,"Beta":np.nan})
+        comp=pd.DataFrame(rows)
         st.dataframe(comp.style.format({"Market Cap":lambda x:fmt_money(x,cs),"Revenue Growth":"{:+.1f}%","P/E":"{:.2f}","EV/EBITDA":"{:.2f}","Profit Margin":"{:+.1f}%","Beta":"{:.2f}"}),use_container_width=True,hide_index=True)
         st.caption("Peer tanlovi foydalanuvchi tomonidan kiritiladi. Ma’lumotlar Yahoo Finance'dan olinadi va bir xil hisobot davriga to‘g‘ri kelmasligi mumkin.")
 
@@ -469,59 +476,4 @@ try:
         if last.RSI>=70: st.warning("RSI 70 dan yuqori: overbought ehtimoli.")
         elif last.RSI<=30: st.info("RSI 30 dan past: oversold ehtimoli.")
         st.caption("Support/resistance 60 sessiya high/low asosidagi sodda darajalar. Pattern algoritmik taxmin, tasdiqlangan signal emas.")
-
-    # ---------------------- Catalysts ----------------------
-    if page == "Catalyst Calendar":
-        st.subheader("Catalyst Calendar")
-        st.caption("Yahoo Finance taqdim etgan kalendar va earnings ma’lumotlari. Barcha korporativ voqealar mavjud bo‘lmasligi mumkin.")
-        cal=safe_frame(frames.get("calendar"))
-        earnings=safe_frame(frames.get("earnings_dates"))
-        if not cal.empty:
-            st.markdown("#### Company calendar")
-            st.dataframe(cal,use_container_width=True)
-        else:
-            st.info("Kompaniya kalendari hozir Yahoo Finance'dan olinmadi.")
-        if not earnings.empty:
-            st.markdown("#### Earnings dates")
-            st.dataframe(earnings,use_container_width=True)
-        else:
-            st.info("Earnings sanalari mavjud emas.")
-        st.markdown("#### Important catalyst checklist")
-        st.write("Quyidagilarni kompaniyaning Investor Relations sayti va SEC hujjatlari orqali tekshiring:")
-        st.markdown("- Quarterly earnings va guidance\n- Yangi mahsulot / texnologiya taqdimoti\n- Yirik mijoz yoki hamkorlik shartnomalari\n- Regulyator qarorlari va FDA (tegishli kompaniyalarda)\n- Kapital jalb qilish, qarz va aksiyalar chiqarilishi")
-        st.warning("Bu ro‘yxat umumiy tekshiruv ro‘yxati, ticker uchun tasdiqlangan kelajak voqealari emas.")
-
-    # ---------------------- Risk analysis ----------------------
-    if page == "Risk Analysis":
-        st.subheader("Risk Analysis")
-        vol,max_dd,var95,risk_score,risk_label=calc_risk(hist,beta)
-        debt_to_cash=debt/cash if cash>0 else np.nan
-        net_debt=debt-cash if np.isfinite(debt) and np.isfinite(cash) else np.nan
-        r1,r2,r3,r4=st.columns(4)
-        r1.metric("Annualized volatility",fmt_pct(vol))
-        r2.metric("Maximum drawdown",fmt_pct(max_dd))
-        r3.metric("Daily VaR 95% (historical)",fmt_pct(var95))
-        r4.metric("Model risk score",f"{risk_score:.0f}/100",risk_label)
-        r5,r6,r7=st.columns(3)
-        r5.metric("Beta",f"{beta:.2f}" if np.isfinite(beta) else "N/A")
-        r6.metric("Net debt",fmt_money(net_debt,cs))
-        r7.metric("Debt / cash",f"{debt_to_cash:.2f}x" if np.isfinite(debt_to_cash) else "N/A")
-        st.progress(risk_score/100)
-        st.markdown("#### Risk factors to review")
-        factors=[]
-        if np.isfinite(vol) and vol>50: factors.append("Yuqori tarixiy volatilitet.")
-        if np.isfinite(max_dd) and max_dd<-30: factors.append("Tarixiy maksimal pasayish 30% dan katta.")
-        if np.isfinite(beta) and beta>1.5: factors.append("Beta 1.5 dan yuqori — bozorga nisbatan sezgirlik yuqori.")
-        if np.isfinite(net_debt) and net_debt>0: factors.append("Net debt musbat: qarz naqd puldan yuqori.")
-        if not factors: factors.append("Oddiy avtomatik chegaralar bo‘yicha alohida ogohlantirish topilmadi; bu xavf yo‘q degani emas.")
-        for factor in factors: st.write("• "+factor)
-        st.caption("Risk score — Idris'ning soddalashtirilgan indikativ modeli, standart kredit reytingi yoki kelajak zarar ehtimoli emas. VaR tarixiy kunlik daromadlarga asoslangan.")
-
-    if page == "About":
-        st.subheader("Idris haqida")
-        st.write("Idris aksiyalarni fundamental baholash, o‘sish ssenariylari, raqobatchilar, egalik tuzilmasi, katalizatorlar va texnik/risk ko‘rsatkichlari orqali o‘rganish uchun yaratilgan.")
-        st.warning("Ma’lumotlar Yahoo Finance orqali olinadi; ayrim maydonlar bo‘sh, kechikkan yoki noto‘g‘ri tasniflangan bo‘lishi mumkin. Modellar taxminiy va investitsiya maslahati emas.")
-
-except Exception as err:
-    st.error(f"Ma’lumotlarni olish yoki hisoblashda xatolik: {err}")
-    st.info("Ticker yozilishini tekshiring va birozdan keyin qayta urinib ko‘ring. Misollar: AAPL, MSFT, NVDA, ALAB
+        
