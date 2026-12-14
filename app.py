@@ -396,4 +396,132 @@ try:
                 if not np.isfinite(px): px=first_num(fi,["last_price","lastPrice"])
                 cap=first_num(inf,["marketCap"])
                 if not np.isfinite(cap): cap=first_num(fi,["market_cap"])
-                rows.append({"Ticker":symbol,"Comp
+                rows.append({"Ticker":symbol,"Compcomp=pd.DataFrame(rows)
+        st.dataframe(comp.style.format({"Market Cap":lambda x:fmt_money(x,cs),"Revenue Growth":"{:+.1f}%","P/E":"{:.2f}","EV/EBITDA":"{:.2f}","Profit Margin":"{:+.1f}%","Beta":"{:.2f}"}),use_container_width=True,hide_index=True)
+        st.caption("Peer tanlovi foydalanuvchi tomonidan kiritiladi. Ma’lumotlar Yahoo Finance'dan olinadi va bir xil hisobot davriga to‘g‘ri kelmasligi mumkin.")
+
+    # ---------------------- Insider & institutional ----------------------
+    if page == "Insider & Institutional":
+        st.subheader("Insider & Institutional Activity")
+        left,right=st.columns(2)
+        insider=safe_frame(frames.get("insider_transactions"))
+        with left:
+            st.markdown("#### Insider transactions")
+            if not insider.empty:
+                st.dataframe(insider,use_container_width=True)
+            else:
+                st.info("Yahoo Finance hozir insider transaction jadvalini bermadi.")
+            purchases=safe_frame(frames.get("insider_purchases"))
+            if not purchases.empty:
+                st.markdown("#### Insider purchases summary")
+                st.dataframe(purchases,use_container_width=True)
+        with right:
+            holders=safe_frame(frames.get("institutional_holders"))
+            st.markdown("#### Institutional holders")
+            if not holders.empty:
+                st.dataframe(holders,use_container_width=True)
+            else:
+                st.info("Institutional holder ma’lumoti mavjud emas.")
+            major=safe_frame(frames.get("major_holders"))
+            if not major.empty:
+                st.markdown("#### Major holders")
+                st.dataframe(major,use_container_width=True)
+        st.caption("13F hisobotlari kechikib e’lon qilinadi; fond egaligi joriy kundagi real pozitsiyani anglatmaydi. Insider jadvali ham to‘liq bo‘lmasligi mumkin.")
+
+    # ---------------------- Advanced technical ----------------------
+    if page == "Technical Analysis":
+        st.subheader("Advanced Technical Analysis")
+        ta=add_indicators(hist)
+        last=ta.iloc[-1]
+        trend="Bullish" if last.EMA20>last.EMA50>last.EMA200 else "Bearish" if last.EMA20<last.EMA50<last.EMA200 else "Mixed / sideways"
+        support=ta["Low"].tail(60).min()
+        resistance=ta["High"].tail(60).max()
+        volume_ratio=last["Volume"]/last["Volume_Avg20"] if safe_num(last["Volume_Avg20"])>0 else np.nan
+        pattern=pattern_hint(ta)
+        a,b,c,d,e=st.columns(5)
+        a.metric("EMA trend",trend)
+        b.metric("RSI 14",f"{last.RSI:.1f}" if np.isfinite(last.RSI) else "N/A")
+        c.metric("MACD", "Bullish" if last.MACD>last.MACD_Signal else "Bearish")
+        d.metric("ATR 14",f"{cs}{last.ATR14:.2f}" if np.isfinite(last.ATR14) else "N/A")
+        e.metric("Volume / 20D avg",f"{volume_ratio:.2f}x" if np.isfinite(volume_ratio) else "N/A")
+        s1,s2,s3=st.columns(3)
+        s1.metric("60-session support (simple)",f"{cs}{support:.2f}")
+        s2.metric("60-session resistance (simple)",f"{cs}{resistance:.2f}")
+        s3.metric("Pattern heuristic",pattern)
+        chart=go.Figure()
+        chart.add_trace(go.Candlestick(x=ta.index,open=ta.Open,high=ta.High,low=ta.Low,close=ta.Close,name="Price"))
+        for col,color in [("EMA20","#29e887"),("EMA50","#f5a623"),("EMA200","#a78bfa")]:
+            chart.add_trace(go.Scatter(x=ta.index,y=ta[col],name=col,line=dict(color=color,width=1.4)))
+        chart.add_trace(go.Scatter(x=ta.index,y=ta.BB_Upper,name="Bollinger upper",line=dict(color="#64748b",dash="dot")))
+        chart.add_trace(go.Scatter(x=ta.index,y=ta.BB_Lower,name="Bollinger lower",line=dict(color="#64748b",dash="dot"),fill="tonexty",fillcolor="rgba(100,116,139,.08)"))
+        chart.update_layout(template="plotly_dark",paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="rgba(5,15,25,.7)",height=560,xaxis_rangeslider_visible=False,legend=dict(orientation="h"))
+        st.plotly_chart(chart,use_container_width=True)
+        rsi_fig=go.Figure()
+        rsi_fig.add_trace(go.Scatter(x=ta.index,y=ta.RSI,name="RSI 14"))
+        rsi_fig.add_hline(y=70,line_dash="dash"); rsi_fig.add_hline(y=30,line_dash="dash")
+        rsi_fig.update_layout(template="plotly_dark",height=250,paper_bgcolor="rgba(0,0,0,0)")
+        st.plotly_chart(rsi_fig,use_container_width=True)
+        macd_fig=go.Figure()
+        macd_fig.add_trace(go.Scatter(x=ta.index,y=ta.MACD,name="MACD"))
+        macd_fig.add_trace(go.Scatter(x=ta.index,y=ta.MACD_Signal,name="Signal"))
+        macd_fig.update_layout(template="plotly_dark",height=250,paper_bgcolor="rgba(0,0,0,0)")
+        st.plotly_chart(macd_fig,use_container_width=True)
+        if last.RSI>=70: st.warning("RSI 70 dan yuqori: overbought ehtimoli.")
+        elif last.RSI<=30: st.info("RSI 30 dan past: oversold ehtimoli.")
+        st.caption("Support/resistance 60 sessiya high/low asosidagi sodda darajalar. Pattern algoritmik taxmin, tasdiqlangan signal emas.")
+
+    # ---------------------- Catalysts ----------------------
+    if page == "Catalyst Calendar":
+        st.subheader("Catalyst Calendar")
+        st.caption("Yahoo Finance taqdim etgan kalendar va earnings ma’lumotlari. Barcha korporativ voqealar mavjud bo‘lmasligi mumkin.")
+        cal=safe_frame(frames.get("calendar"))
+        earnings=safe_frame(frames.get("earnings_dates"))
+        if not cal.empty:
+            st.markdown("#### Company calendar")
+            st.dataframe(cal,use_container_width=True)
+        else:
+            st.info("Kompaniya kalendari hozir Yahoo Finance'dan olinmadi.")
+        if not earnings.empty:
+            st.markdown("#### Earnings dates")
+            st.dataframe(earnings,use_container_width=True)
+        else:
+            st.info("Earnings sanalari mavjud emas.")
+        st.markdown("#### Important catalyst checklist")
+        st.write("Quyidagilarni kompaniyaning Investor Relations sayti va SEC hujjatlari orqali tekshiring:")
+        st.markdown("- Quarterly earnings va guidance\n- Yangi mahsulot / texnologiya taqdimoti\n- Yirik mijoz yoki hamkorlik shartnomalari\n- Regulyator qarorlari va FDA (tegishli kompaniyalarda)\n- Kapital jalb qilish, qarz va aksiyalar chiqarilishi")
+        st.warning("Bu ro‘yxat umumiy tekshiruv ro‘yxati, ticker uchun tasdiqlangan kelajak voqealari emas.")
+
+    # ---------------------- Risk analysis ----------------------
+    if page == "Risk Analysis":
+        st.subheader("Risk Analysis")
+        vol,max_dd,var95,risk_score,risk_label=calc_risk(hist,beta)
+        debt_to_cash=debt/cash if cash>0 else np.nan
+        net_debt=debt-cash if np.isfinite(debt) and np.isfinite(cash) else np.nan
+        r1,r2,r3,r4=st.columns(4)
+        r1.metric("Annualized volatility",fmt_pct(vol))
+        r2.metric("Maximum drawdown",fmt_pct(max_dd))
+        r3.metric("Daily VaR 95% (historical)",fmt_pct(var95))
+        r4.metric("Model risk score",f"{risk_score:.0f}/100",risk_label)
+        r5,r6,r7=st.columns(3)
+        r5.metric("Beta",f"{beta:.2f}" if np.isfinite(beta) else "N/A")
+        r6.metric("Net debt",fmt_money(net_debt,cs))
+        r7.metric("Debt / cash",f"{debt_to_cash:.2f}x" if np.isfinite(debt_to_cash) else "N/A")
+        st.progress(risk_score/100)
+        st.markdown("#### Risk factors to review")
+        factors=[]
+        if np.isfinite(vol) and vol>50: factors.append("Yuqori tarixiy volatilitet.")
+        if np.isfinite(max_dd) and max_dd<-30: factors.append("Tarixiy maksimal pasayish 30% dan katta.")
+        if np.isfinite(beta) and beta>1.5: factors.append("Beta 1.5 dan yuqori — bozorga nisbatan sezgirlik yuqori.")
+        if np.isfinite(net_debt) and net_debt>0: factors.append("Net debt musbat: qarz naqd puldan yuqori.")
+        if not factors: factors.append("Oddiy avtomatik chegaralar bo‘yicha alohida ogohlantirish topilmadi; bu xavf yo‘q degani emas.")
+        for factor in factors: st.write("• "+factor)
+        st.caption("Risk score — Idris'ning soddalashtirilgan indikativ modeli, standart kredit reytingi yoki kelajak zarar ehtimoli emas. VaR tarixiy kunlik daromadlarga asoslangan.")
+
+    if page == "About":
+        st.subheader("Idris haqida")
+        st.write("Idris aksiyalarni fundamental baholash, o‘sish ssenariylari, raqobatchilar, egalik tuzilmasi, katalizatorlar va texnik/risk ko‘rsatkichlari orqali o‘rganish uchun yaratilgan.")
+        st.warning("Ma’lumotlar Yahoo Finance orqali olinadi; ayrim maydonlar bo‘sh, kechikkan yoki noto‘g‘ri tasniflangan bo‘lishi mumkin. Modellar taxminiy va investitsiya maslahati emas.")
+
+except Exception as err:
+    st.error(f"Ma’lumotlarni olish yoki hisoblashda xatolik: {err}")
+    st.info("Ticker yozilishini tekshiring va birozdan keyin qayta urinib ko‘ring. Misollar: AAPL, MSFT, NVDA, ALAB
