@@ -148,7 +148,10 @@ def sana_format(value):
 # 4. O'XSHASH KOMPANIYALAR
 # =====================================================
 
-OXS HASH = {}
+OXS_HASH = {
+    "NVDA": ["AMD", "AVGO", "MRVL", "QCOM", "ARM"],
+    "AMD": ["NVDA", "INTC", "AVGO", "MRVL", "QCOM"]
+}
 
 
 # =====================================================
