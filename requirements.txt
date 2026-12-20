@@ -1,7 +1,8 @@
 
-streamlit>=1.37.0
-streamlit-autorefresh
+streamlit
 yfinance
 pandas
 numpy
 plotly
+streamlit-autorefresh
+deep-translator
