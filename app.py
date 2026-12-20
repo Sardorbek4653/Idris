@@ -1,6 +1,5 @@
 
 import streamlit as st
-import streamlit.components.v1 as components
 import yfinance as yf
 import pandas as pd
 import numpy as np
@@ -22,62 +21,116 @@ try:
     from streamlit_autorefresh import st_autorefresh
     st_autorefresh(interval=15 * 60 * 1000, key="idris_refresh")
 except ImportError:
-    st.warning(
-        "Avtomatik yangilanish uchun requirements.txt fayliga "
-        "streamlit-autorefresh qo‘shing."
-    )
+    pass
+
 
 # ==========================================
-# DIZAYN
+# DIZAYN - YORQIN VA RAVSHAN
 # ==========================================
 
 st.markdown("""
 <style>
+
 .stApp {
-    background-color: #07111f;
-    color: #e8eef7;
+    background-color: #071321;
+    color: #FFFFFF;
 }
+
 [data-testid="stSidebar"] {
-    background-color: #0b1728;
+    background-color: #10243A;
 }
-h1, h2, h3 {
-    color: #f0f5ff;
+
+[data-testid="stSidebar"] * {
+    color: #FFFFFF !important;
 }
-.metric-card {
-    background: #101f32;
-    border: 1px solid #1c3550;
-    border-radius: 12px;
-    padding: 18px;
-    margin-bottom: 10px;
+
+h1, h2, h3, h4, h5, p, label, span, li {
+    color: #FFFFFF;
 }
-.metric-label {
-    color: #8da6c1;
-    font-size: 14px;
+
+.stMarkdown, .stCaption {
+    color: #E8F1FF !important;
 }
-.metric-value {
-    color: #ffffff;
-    font-size: 25px;
+
+[data-testid="stMetricLabel"] {
+    color: #C5D7ED !important;
+    font-size: 15px !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: #FFFFFF !important;
     font-weight: bold;
 }
+
+.metric-card {
+    background: #142B45;
+    border: 1px solid #315477;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 12px;
+}
+
+.metric-label {
+    color: #D2E3F8;
+    font-size: 15px;
+}
+
+.metric-value {
+    color: #FFFFFF;
+    font-size: 26px;
+    font-weight: bold;
+}
+
 .green {
-    color: #00d69a;
+    color: #00F0A0 !important;
 }
+
 .red {
-    color: #ff647c;
+    color: #FF657D !important;
 }
+
 .small-note {
-    color: #91a4bb;
-    font-size: 12px;
+    color: #C5D7ED;
+    font-size: 13px;
 }
+
 div.stButton > button {
-    background-color: #00c995;
+    background-color: #00D69A;
     color: #061321;
     border: none;
     border-radius: 8px;
     font-weight: bold;
 }
+
+div.stButton > button:hover {
+    background-color: #00F0B0;
+    color: #061321;
+}
+
+input, textarea {
+    color: #FFFFFF !important;
+}
+
+[data-baseweb="input"] {
+    background-color: #18324F !important;
+}
+
+[data-testid="stDataFrame"] {
+    border: 1px solid #315477;
+}
+
+a {
+    color: #55B9FF !important;
+    font-weight: bold;
+}
+
+hr {
+    border-color: #45617D;
+}
+
 </style>
 """, unsafe_allow_html=True)
+
 
 # ==========================================
 # YORDAMCHI FUNKSIYALAR
@@ -85,74 +138,127 @@ div.stButton > button {
 
 def pul_format(value):
     try:
+        if value is None or pd.isna(value):
+            return "Ma'lumot yo'q"
+
         value = float(value)
+
         if abs(value) >= 1_000_000_000:
             return f"${value / 1_000_000_000:.2f} mlrd"
+
         elif abs(value) >= 1_000_000:
             return f"${value / 1_000_000:.2f} mln"
+
         elif abs(value) >= 1_000:
             return f"${value / 1_000:.2f} ming"
+
         return f"${value:,.2f}"
+
     except (ValueError, TypeError):
-        return "Ma'lumot yo‘q"
+        return "Ma'lumot yo'q"
 
 
 def son_format(value):
     try:
+        if value is None or pd.isna(value):
+            return "Ma'lumot yo'q"
+
         return f"{float(value):,.0f}"
+
     except (ValueError, TypeError):
-        return "Ma'lumot yo‘q"
+        return "Ma'lumot yo'q"
 
 
 def foiz_format(value):
     try:
+        if value is None or pd.isna(value):
+            return "Ma'lumot yo'q"
+
         return f"{float(value) * 100:.2f}%"
+
     except (ValueError, TypeError):
-        return "Ma'lumot yo‘q"
+        return "Ma'lumot yo'q"
 
 
-def qiymat(info, key, default="Ma'lumot yo‘q"):
+def qiymat(info, key, default="Ma'lumot yo'q"):
     value = info.get(key, default)
+
     if value is None:
         return default
+
     return value
 
 
 # ==========================================
-# MA'LUMOTLARNI OLISH
+# YANGILIKLARNI O'ZBEKCHAGA TARJIMA
+# ==========================================
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def uzbekcha_tarjima(matn):
+
+    if not matn:
+        return matn
+
+    try:
+        from deep_translator import GoogleTranslator
+
+        tarjima = GoogleTranslator(
+            source="auto",
+            target="uz"
+        ).translate(str(matn))
+
+        return tarjima if tarjima else matn
+
+    except Exception:
+        return matn
+
+
+# ==========================================
+# AKSIYA MA'LUMOTLARI
 # ==========================================
 
 @st.cache_data(ttl=900, show_spinner=False)
-def aksiya_tarixi(ticker):
+def bir_soatlik_tarix(ticker):
+
     stock = yf.Ticker(ticker)
+
     data = stock.history(
-        period="5d",
-        interval="15m",
+        period="1mo",
+        interval="1h",
         auto_adjust=True
     )
+
     return data
 
 
 @st.cache_data(ttl=900, show_spinner=False)
 def kompaniya_malumoti(ticker):
+
     stock = yf.Ticker(ticker)
+
     try:
         info = stock.info
-        if not isinstance(info, dict):
-            return {}
-        return info
+
+        if isinstance(info, dict):
+            return info
+
+        return {}
+
     except Exception:
         return {}
 
 
 @st.cache_data(ttl=900, show_spinner=False)
 def investorlar_malumoti(ticker):
+
     stock = yf.Ticker(ticker)
 
     try:
         holders = stock.institutional_holders
+
         if holders is not None and not holders.empty:
             return holders
+
     except Exception:
         pass
 
@@ -161,12 +267,15 @@ def investorlar_malumoti(ticker):
 
 @st.cache_data(ttl=900, show_spinner=False)
 def fondlar_malumoti(ticker):
+
     stock = yf.Ticker(ticker)
 
     try:
         holders = stock.mutualfund_holders
+
         if holders is not None and not holders.empty:
             return holders
+
     except Exception:
         pass
 
@@ -175,43 +284,96 @@ def fondlar_malumoti(ticker):
 
 @st.cache_data(ttl=900, show_spinner=False)
 def yangiliklar(ticker):
+
     stock = yf.Ticker(ticker)
 
     try:
         news = stock.news
         return news if news else []
+
     except Exception:
         return []
 
 
 @st.cache_data(ttl=900, show_spinner=False)
 def daromad_kalendari(ticker):
+
     stock = yf.Ticker(ticker)
 
     try:
         return stock.calendar
+
     except Exception:
         return None
 
 
 # ==========================================
-# PUL OQIMI HISOBLASH
+# 4 SOATLIK GRAFIK YARATISH
 # ==========================================
 
-def pul_oqimi_hisobla(data):
+def tort_soatlik_grafik(data):
+
     if data is None or data.empty:
         return pd.DataFrame()
 
     df = data.copy()
 
-    required = ["Open", "High", "Low", "Close", "Volume"]
+    kerakli = [
+        "Open", "High", "Low", "Close", "Volume"
+    ]
+
+    if not all(col in df.columns for col in kerakli):
+        return pd.DataFrame()
+
+    df = df.dropna(subset=kerakli)
+
+    try:
+
+        # AQSH birja vaqti bo'yicha 4H shamlar
+        result = df.resample(
+            "4h",
+            origin="start_day",
+            offset="9h30min"
+        ).agg({
+            "Open": "first",
+            "High": "max",
+            "Low": "min",
+            "Close": "last",
+            "Volume": "sum"
+        })
+
+        result = result.dropna(
+            subset=["Open", "High", "Low", "Close"]
+        )
+
+        return result
+
+    except Exception:
+        return pd.DataFrame()
+
+
+# ==========================================
+# 1 SOATLIK PUL OQIMI
+# ==========================================
+
+def pul_oqimi_hisobla(data):
+
+    if data is None or data.empty:
+        return pd.DataFrame()
+
+    df = data.copy()
+
+    required = [
+        "Open", "High", "Low", "Close", "Volume"
+    ]
+
     if not all(col in df.columns for col in required):
         return pd.DataFrame()
 
     df = df.dropna(subset=required)
 
-    # Sham ichidagi yopilish joyiga asoslangan taxminiy bosim
     candle_range = df["High"] - df["Low"]
+
     candle_range = candle_range.replace(0, np.nan)
 
     clv = (
@@ -221,12 +383,21 @@ def pul_oqimi_hisobla(data):
 
     clv = clv.fillna(0).clip(-1, 1)
 
-    df["Taxminiy oqim"] = clv * df["Volume"] * df["Close"]
+    df["Taxminiy oqim"] = (
+        clv * df["Volume"] * df["Close"]
+    )
 
-    df["Xarid bosimi"] = df["Taxminiy oqim"].clip(lower=0)
-    df["Sotuv bosimi"] = (-df["Taxminiy oqim"]).clip(lower=0)
+    df["Xarid bosimi"] = (
+        df["Taxminiy oqim"].clip(lower=0)
+    )
 
-    df["Sof oqim"] = df["Xarid bosimi"] - df["Sotuv bosimi"]
+    df["Sotuv bosimi"] = (
+        -df["Taxminiy oqim"]
+    ).clip(lower=0)
+
+    df["Sof oqim"] = (
+        df["Xarid bosimi"] - df["Sotuv bosimi"]
+    )
 
     return df
 
@@ -236,6 +407,7 @@ def pul_oqimi_hisobla(data):
 # ==========================================
 
 OXS_HASH = {
+
     "NVDA": ["AMD", "AVGO", "QCOM", "MRVL", "INTC"],
     "AMD": ["NVDA", "INTC", "QCOM", "MRVL", "AVGO"],
     "AVGO": ["MRVL", "QCOM", "NVDA", "AMD", "INTC"],
@@ -251,6 +423,7 @@ OXS_HASH = {
     "ARM": ["NVDA", "AMD", "QCOM", "AVGO", "MRVL"],
     "SNOW": ["MDB", "DDOG", "ESTC", "CRM", "NOW"],
     "CDNS": ["SNPS", "ANSS", "ADSK", "PTC", "ROP"]
+
 }
 
 
@@ -259,15 +432,20 @@ OXS_HASH = {
 # ==========================================
 
 st.title("📈 IDRIS INVESTMENT")
-st.caption("AQSH aksiyalari • Pul oqimi • Investorlar • Katalizatorlar")
+
+st.caption(
+    "AQSH aksiyalari | 4H grafik | 1H pul oqimi | Investorlar | Yangiliklar"
+)
 
 st.markdown("---")
+
 
 # ==========================================
 # SIDEBAR
 # ==========================================
 
 with st.sidebar:
+
     st.title("⚙️ Sozlamalar")
 
     ticker = st.text_input(
@@ -276,17 +454,26 @@ with st.sidebar:
     ).strip().upper()
 
     st.markdown("---")
+
     st.markdown("### 📊 Ma'lumotlar")
 
     st.write("Birjalar: NASDAQ / NYSE")
-    st.write("Grafik: 15 daqiqa")
+    st.write("Narx grafigi: 4 soat")
+    st.write("Pul oqimi: 1 soat")
     st.write("Yangilanish: 15 daqiqa")
 
-    if st.button("🔄 Ma'lumotni yangilash", use_container_width=True):
+    st.markdown("---")
+
+    if st.button(
+        "🔄 Ma'lumotlarni yangilash",
+        use_container_width=True
+    ):
+
         st.cache_data.clear()
         st.rerun()
 
     st.markdown("---")
+
     st.caption("IDRIS Investment Platform")
 
 
@@ -295,26 +482,53 @@ with st.sidebar:
 # ==========================================
 
 if not ticker:
+
     st.info("Aksiya tickerini kiriting.")
     st.stop()
 
+
 if not ticker.replace(".", "").replace("-", "").isalnum():
-    st.error("Ticker noto‘g‘ri kiritildi.")
+
+    st.error("Ticker noto'g'ri kiritildi.")
     st.stop()
 
+
+# ==========================================
+# MA'LUMOTLARNI YUKLASH
+# ==========================================
+
 with st.spinner(f"{ticker} ma'lumotlari yuklanmoqda..."):
+
     try:
-        history = aksiya_tarixi(ticker)
+
+        history_1h = bir_soatlik_tarix(ticker)
+
         info = kompaniya_malumoti(ticker)
+
     except Exception as e:
+
         st.error(f"Ma'lumot olishda xatolik: {e}")
         st.stop()
 
-if history is None or history.empty:
+
+if history_1h is None or history_1h.empty:
+
     st.error(
-        "Bu ticker uchun 15 daqiqalik ma'lumot topilmadi. "
-        "Ticker to‘g‘riligini tekshiring."
+        "1 soatlik ma'lumot topilmadi. "
+        "Ticker to'g'riligini tekshiring."
     )
+
+    st.stop()
+
+
+# 4H grafik uchun ma'lumot
+
+history_4h = tort_soatlik_grafik(history_1h)
+
+
+if history_4h.empty:
+
+    st.error("4 soatlik grafikni yaratib bo'lmadi.")
     st.stop()
 
 
@@ -322,35 +536,65 @@ if history is None or history.empty:
 # KOMPANIYA MA'LUMOTI
 # ==========================================
 
-company_name = qiymat(info, "longName", ticker)
-current_price = float(history["Close"].iloc[-1])
+company_name = qiymat(
+    info,
+    "longName",
+    ticker
+)
 
-if len(history) > 1:
-    previous_price = float(history["Close"].iloc[-2])
+# Joriy narx: oxirgi 1H shamdan
+current_price = float(
+    history_1h["Close"].iloc[-1]
+)
+
+if len(history_1h) > 1:
+
+    previous_price = float(
+        history_1h["Close"].iloc[-2]
+    )
+
 else:
+
     previous_price = current_price
 
+
 price_change = current_price - previous_price
+
 price_change_pct = (
     price_change / previous_price * 100
     if previous_price else 0
 )
 
+
 st.subheader(f"{company_name} ({ticker})")
+
 
 st.markdown(
     f"""
     <div class="metric-card">
-        <div class="metric-label">Joriy narx — oxirgi mavjud 15 daqiqalik sham</div>
-        <div class="metric-value">${current_price:,.2f}</div>
-        <div class="{'green' if price_change >= 0 else 'red'}">
-            {'▲' if price_change >= 0 else '▼'}
-            ${price_change:,.2f} ({price_change_pct:.2f}%)
+
+        <div class="metric-label">
+            Joriy narx — oxirgi mavjud 1H sham
         </div>
+
+        <div class="metric-value">
+            ${current_price:,.2f}
+        </div>
+
+        <div class="{'green' if price_change >= 0 else 'red'}">
+
+            {'▲' if price_change >= 0 else '▼'}
+
+            ${price_change:,.2f}
+            ({price_change_pct:.2f}%)
+
+        </div>
+
     </div>
     """,
     unsafe_allow_html=True
 )
+
 
 # ==========================================
 # ASOSIY KO'RSATKICHLAR
@@ -359,125 +603,240 @@ st.markdown(
 col1, col2, col3, col4 = st.columns(4)
 
 market_cap = info.get("marketCap")
-volume = history["Volume"].iloc[-1]
+
+volume = history_1h["Volume"].iloc[-1]
+
 avg_volume = info.get("averageVolume")
 
 with col1:
-    st.metric("Market Cap", pul_format(market_cap))
+
+    st.metric(
+        "Market Cap",
+        pul_format(market_cap)
+    )
+
 
 with col2:
-    st.metric("Oxirgi sham hajmi", son_format(volume))
+
+    st.metric(
+        "Oxirgi 1H hajm",
+        son_format(volume)
+    )
+
 
 with col3:
-    st.metric("O‘rtacha kunlik hajm", son_format(avg_volume))
+
+    st.metric(
+        "O'rtacha kunlik hajm",
+        son_format(avg_volume)
+    )
+
 
 with col4:
-    st.metric("Sektor", qiymat(info, "sector"))
+
+    st.metric(
+        "Sektor",
+        qiymat(info, "sector")
+    )
 
 
 st.markdown("---")
 
 
 # ==========================================
-# PUL OQIMI
+# PUL OQIMI - FAQAT 1 SOATLIK
 # ==========================================
 
 st.header("💰 Pul oqimi tahlili")
 
-flow = pul_oqimi_hisobla(history)
+st.caption(
+    "Pul oqimi alohida 1 soatlik shamlar asosida hisoblanadi."
+)
+
+flow = pul_oqimi_hisobla(history_1h)
+
 
 if flow.empty:
-    st.warning("Pul oqimi hisoblash uchun ma'lumot yetarli emas.")
+
+    st.warning(
+        "Pul oqimini hisoblash uchun ma'lumot yetarli emas."
+    )
+
 else:
+
     total_buy = flow["Xarid bosimi"].sum()
+
     total_sell = flow["Sotuv bosimi"].sum()
+
     net_flow = total_buy - total_sell
 
     c1, c2, c3 = st.columns(3)
 
     with c1:
+
         st.markdown(
             f"""
             <div class="metric-card">
-                <div class="metric-label">Taxminiy xarid bosimi</div>
-                <div class="metric-value green">{pul_format(total_buy)}</div>
+
+                <div class="metric-label">
+                    Taxminiy xarid bosimi
+                </div>
+
+                <div class="metric-value green">
+                    {pul_format(total_buy)}
+                </div>
+
             </div>
             """,
             unsafe_allow_html=True
         )
+
 
     with c2:
+
         st.markdown(
             f"""
             <div class="metric-card">
-                <div class="metric-label">Taxminiy sotuv bosimi</div>
-                <div class="metric-value red">{pul_format(total_sell)}</div>
+
+                <div class="metric-label">
+                    Taxminiy sotuv bosimi
+                </div>
+
+                <div class="metric-value red">
+                    {pul_format(total_sell)}
+                </div>
+
             </div>
             """,
             unsafe_allow_html=True
         )
+
 
     with c3:
+
         st.markdown(
             f"""
             <div class="metric-card">
-                <div class="metric-label">Taxminiy sof oqim</div>
-                <div class="metric-value">{pul_format(net_flow)}</div>
+
+                <div class="metric-label">
+                    Taxminiy sof oqim
+                </div>
+
+                <div class="metric-value">
+                    {pul_format(net_flow)}
+                </div>
+
             </div>
             """,
             unsafe_allow_html=True
         )
 
+
     st.caption(
-        "Bu qiymatlar 15 daqiqalik sham narxi va hajmi asosida "
-        "hisoblangan taxminiy bosimdir. Haqiqiy xaridor va sotuvchi "
-        "pul tranzaksiyalari emas."
+        "Hisob-kitob 1H sham narxi va hajmi asosidagi taxminiy "
+        "xarid-sotuv bosimidir. Bu haqiqiy orderlar yoki "
+        "institutsional pul tranzaksiyalarining bevosita o'lchovi emas."
     )
+
+
+    # 1H xarid va sotuv grafigi
 
     flow_chart = go.Figure()
 
-    flow_chart.add_trace(go.Bar(
-        x=flow.index,
-        y=flow["Xarid bosimi"],
-        name="Xarid bosimi",
-        marker_color="#00d69a"
-    ))
-
-    flow_chart.add_trace(go.Bar(
-        x=flow.index,
-        y=flow["Sotuv bosimi"],
-        name="Sotuv bosimi",
-        marker_color="#ff647c"
-    ))
-
-    flow_chart.update_layout(
-        title="15 daqiqalik taxminiy xarid va sotuv bosimi",
-        template="plotly_dark",
-        barmode="group",
-        height=420,
-        xaxis_title="Vaqt",
-        yaxis_title="Taxminiy dollar qiymati"
+    flow_chart.add_trace(
+        go.Bar(
+            x=flow.index,
+            y=flow["Xarid bosimi"],
+            name="Xarid bosimi",
+            marker_color="#00E5A0"
+        )
     )
 
-    st.plotly_chart(flow_chart, use_container_width=True)
+    flow_chart.add_trace(
+        go.Bar(
+            x=flow.index,
+            y=flow["Sotuv bosimi"],
+            name="Sotuv bosimi",
+            marker_color="#FF526D"
+        )
+    )
+
+    flow_chart.update_layout(
+
+        title="1 SOATLIK XARID VA SOTUV BOSIMI",
+
+        template="plotly_dark",
+
+        barmode="group",
+
+        height=430,
+
+        xaxis_title="Vaqt",
+
+        yaxis_title="Taxminiy dollar qiymati",
+
+        font=dict(
+            color="white",
+            size=13
+        ),
+
+        paper_bgcolor="#071321",
+
+        plot_bgcolor="#0D1E31"
+
+    )
+
+    st.plotly_chart(
+        flow_chart,
+        use_container_width=True
+    )
+
+
+    # Jamlangan oqim
 
     net_chart = go.Figure()
 
-    net_chart.add_trace(go.Scatter(
-        x=flow.index,
-        y=flow["Sof oqim"].cumsum(),
-        mode="lines",
-        name="Jamlangan taxminiy oqim",
-        line=dict(color="#00d69a", width=2)
-    ))
+    net_chart.add_trace(
 
-    net_chart.update_layout(
-        title="Jamlangan taxminiy pul oqimi",
-        template="plotly_dark",
-        height=320
+        go.Scatter(
+
+            x=flow.index,
+
+            y=flow["Sof oqim"].cumsum(),
+
+            mode="lines",
+
+            name="Jamlangan pul oqimi",
+
+            line=dict(
+                color="#00E5A0",
+                width=3
+            )
+
+        )
+
     )
 
-    st.plotly_chart(net_chart, use_container_width=True)
+    net_chart.update_layout(
+
+        title="1 SOATLIK JAMLANGAN TAXMINIY PUL OQIMI",
+
+        template="plotly_dark",
+
+        height=350,
+
+        font=dict(color="white"),
+
+        paper_bgcolor="#071321",
+
+        plot_bgcolor="#0D1E31"
+
+    )
+
+    st.plotly_chart(
+        net_chart,
+        use_container_width=True
+    )
 
 
 # ==========================================
@@ -485,87 +844,185 @@ else:
 # ==========================================
 
 st.markdown("---")
+
 st.header("🏦 Institutsional investorlar")
 
 st.caption(
-    "Quyidagi ma'lumotlar ochiq hisobotlardan olinadi. "
-    "Ular investorlarning ayni vaqtda sotib olayotgani yoki "
-    "sotayotganini ko‘rsatmaydi."
+    "Ochiq hisobotlardan olingan ma'lumotlar. "
+    "Ular investorlarning ayni vaqtda savdo qilayotganini bildirmaydi."
 )
 
 with st.spinner("Investorlar ma'lumotlari yuklanmoqda..."):
+
     holders = investorlar_malumoti(ticker)
+
     funds = fondlar_malumoti(ticker)
 
+
 tab1, tab2 = st.tabs([
+
     "🏦 Institutsional investorlar",
+
     "📊 Investitsiya fondlari"
+
 ])
 
+
 with tab1:
+
     if holders is not None and not holders.empty:
+
         st.dataframe(
             holders,
             use_container_width=True,
             hide_index=True
         )
+
     else:
+
         st.info(
-            "Yahoo Finance ushbu ticker uchun institutsional "
-            "investorlar jadvalini taqdim etmadi."
+            "Institutsional investorlar jadvali mavjud emas."
         )
 
+
 with tab2:
+
     if funds is not None and not funds.empty:
+
         st.dataframe(
             funds,
             use_container_width=True,
             hide_index=True
         )
+
     else:
-        st.info("Fondlar bo‘yicha ma'lumot topilmadi.")
+
+        st.info(
+            "Investitsiya fondlari haqida ma'lumot topilmadi."
+        )
 
 
 # ==========================================
-# KOMPANIYA YANGILIKLARI
+# YANGILIKLAR VA KATALIZATORLAR
 # ==========================================
 
 st.markdown("---")
+
 st.header("📰 Yangiliklar va katalizatorlar")
+
+st.caption(
+    "Yangiliklar o'zbek tiliga avtomatik tarjima qilinadi."
+)
 
 news = yangiliklar(ticker)
 
 if news:
+
     for item in news[:10]:
+
         content = item.get("content", item)
 
-        title = content.get("title", "Yangilik")
-        publisher = content.get("publisher", "Manba ko‘rsatilmagan")
+        if not isinstance(content, dict):
+            continue
+
+        title = content.get(
+            "title",
+            "Yangilik"
+        )
+
+        publisher = content.get(
+            "publisher",
+            "Manba ko'rsatilmagan"
+        )
+
+        # Ba'zi Yahoo Finance javoblarida publisher obyekt bo'ladi
+
+        if isinstance(publisher, dict):
+
+            publisher = publisher.get(
+                "displayName",
+                "Manba ko'rsatilmagan"
+            )
+
+
+        # Yangilik havolasi
 
         link = content.get("link")
 
         if not link:
-            canonical = content.get("canonicalUrl", {})
+
+            canonical = content.get(
+                "canonicalUrl",
+                {}
+            )
+
             if isinstance(canonical, dict):
+
                 link = canonical.get("url")
 
-        if not link:
-            link = content.get("clickThroughUrl", {})
-            if isinstance(link, dict):
-                link = link.get("url")
 
         if not link:
-            link = "#"
 
-        st.markdown(f"**{title}**")
-        st.caption(publisher)
+            click_url = content.get(
+                "clickThroughUrl",
+                {}
+            )
 
-        if link != "#":
-            st.markdown(f"[Yangilikni o‘qish]({link})")
+            if isinstance(click_url, dict):
+
+                link = click_url.get("url")
+
+
+        # Sana
+
+        pub_date = content.get(
+            "pubDate",
+            ""
+        )
+
+
+        # Tarjima
+
+        uz_title = uzbekcha_tarjima(title)
+
+
+        st.markdown(
+            f"### {uz_title}"
+        )
+
+        st.caption(
+            f"Manba: {publisher}"
+        )
+
+        if pub_date:
+
+            st.caption(
+                f"Chop etilgan vaqt: {pub_date}"
+            )
+
+
+        if link:
+
+            st.markdown(
+                f"[Asl yangilikni o'qish]({link})"
+            )
+
+
+        if uz_title != title:
+
+            with st.expander("Asl inglizcha sarlavha"):
+
+                st.write(title)
+
 
         st.markdown("---")
+
+
 else:
-    st.info("Hozircha yangilik topilmadi.")
+
+    st.info(
+        "Hozircha ushbu aksiya bo'yicha yangilik topilmadi."
+    )
 
 
 # ==========================================
@@ -576,27 +1033,48 @@ st.header("📅 Daromad hisoboti")
 
 calendar = daromad_kalendari(ticker)
 
+
 if isinstance(calendar, pd.DataFrame):
+
     if not calendar.empty:
-        st.dataframe(calendar, use_container_width=True)
+
+        st.dataframe(
+            calendar,
+            use_container_width=True
+        )
+
     else:
-        st.info("Daromad hisoboti sanasi mavjud emas.")
+
+        st.info(
+            "Daromad hisoboti sanasi mavjud emas."
+        )
+
 
 elif isinstance(calendar, dict):
+
     for key, value in calendar.items():
-        st.write(f"**{key}:** {value}")
+
+        st.write(
+            f"**{key}:** {value}"
+        )
+
 
 elif calendar is not None:
+
     st.write(calendar)
 
+
 else:
-    st.info("Daromad kalendari ma'lumoti topilmadi.")
+
+    st.info(
+        "Daromad kalendari ma'lumoti topilmadi."
+    )
+
 
 st.caption(
-    "FDA qarorlari, klinik sinov natijalari, shartnomalar va "
-    "kelajakdagi boshqa katalizatorlar uchun alohida rasmiy "
-    "ma'lumot manbalari ulanishi kerak. Bu versiya ularni to‘liq "
-    "kafolatlamaydi."
+    "FDA qarorlari, klinik sinovlar, shartnomalar va boshqa "
+    "kelajakdagi katalizatorlar to'liq qamrab olinmaydi. "
+    "Buning uchun alohida rasmiy manbalar kerak."
 )
 
 
@@ -605,71 +1083,11 @@ st.caption(
 # ==========================================
 
 st.markdown("---")
-st.header("🔗 O‘xshash kompaniyalar")
+
+st.header("🔗 O'xshash kompaniyalar")
 
 peers = OXS_HASH.get(ticker, [])
 
 if peers:
-    peer_cols = st.columns(len(peers))
 
-    for i, peer in enumerate(peers):
-        with peer_cols[i]:
-            st.markdown(
-                f"""
-                <div class="metric-card">
-                    <div class="metric-value">{peer}</div>
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
-else:
-    st.info(
-        "Bu ticker uchun o‘xshash kompaniyalar ro‘yxati "
-        "hali qo‘shilmagan."
-    )
-
-
-# ==========================================
-# NARX GRAFIGI
-# ==========================================
-
-st.markdown("---")
-st.header("📉 15 daqiqalik narx grafigi")
-
-fig = go.Figure()
-
-fig.add_trace(go.Candlestick(
-    x=history.index,
-    open=history["Open"],
-    high=history["High"],
-    low=history["Low"],
-    close=history["Close"],
-    name=ticker
-))
-
-fig.update_layout(
-    template="plotly_dark",
-    height=550,
-    xaxis_title="Vaqt",
-    yaxis_title="Aksiya narxi ($)",
-    xaxis_rangeslider_visible=False
-)
-
-st.plotly_chart(fig, use_container_width=True)
-
-
-# ==========================================
-# YAKUNIY ESLATMA
-# ==========================================
-
-st.markdown("---")
-
-st.caption(
-    f"Oxirgi sahifa yangilanishi: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
-)
-
-st.caption(
-    "IDRIS Investment | Ma'lumotlar Yahoo Finance orqali olinadi. "
-    "Ma'lumotlar kechikishi yoki ayrim maydonlar mavjud bo‘lmasligi mumkin. "
-    "Bu platforma investitsion maslahat bermaydi."
-)
+    peer_cols = st.columns(len(peers
