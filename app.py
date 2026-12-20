@@ -1090,4 +1090,19 @@ peers = OXS_HASH.get(ticker, [])
 
 if peers:
 
-    peer_cols = st.columns(len(peers
+    peer_cols = st.columns(len(peers))
+if peers:
+    peer_cols = st.columns(len(peers))
+
+    for i, peer in enumerate(peers):
+        with peer_cols[i]:
+            st.markdown(
+                f"""
+                <div class="metric-card">
+                    <div class="metric-value">{peer}</div>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+else:
+    st.info("Bu ticker uchun o'xshash kompaniyalar ro'yxati mavjud emas.")
